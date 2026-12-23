@@ -1,15 +1,13 @@
 #include "sensors.hpp"
 
+#include <algorithm>
+#include <cctype>
 #include <cstdlib>
-#include <iostream>
 #include <sstream>
 #include <string>
+#include <vector>
 
 namespace {
-constexpr int kColumns = 2;
-constexpr double kWarmCelsius = 65.0;
-constexpr double kHotCelsius = 80.0;
-
 std::string strip_unit(const std::string &value) {
 	std::string text = value;
 	size_t pos = text.find(" C");
@@ -19,6 +17,51 @@ std::string strip_unit(const std::string &value) {
 		text.pop_back();
 	return text;
 }
+
+std::string friendly_sensor_name(const std::string &name) {
+	std::string lower = name;
+	std::transform(lower.begin(), lower.end(), lower.begin(), [](unsigned char c) {
+		return static_cast<char>(std::tolower(c));
+	});
+
+	if (lower == "k10temp" || lower == "tctl" || lower.find("k10temp") != std::string::npos || lower.find("tctl") != std::string::npos)
+		return "Tctl (AMD CPU)";
+	if (lower.find("nvidia") != std::string::npos || lower.find("nouveau") != std::string::npos)
+		return "GPU (NVIDIA)";
+	if (lower == "amdgpu" || lower == "edge" || lower.find("amdgpu") != std::string::npos || lower.find("radeon") != std::string::npos)
+		return "edge (AMD iGPU)";
+	if (lower.find("mt7921") != std::string::npos)
+		return "mt7921 (Wi-Fi)";
+	if (lower.find("spd5118") != std::string::npos)
+		return "spd5118 (RAM)";
+	if (lower == "nvme" || lower == "composite" || lower.find("nvme") != std::string::npos)
+		return "Composite (SSD)";
+	if (lower.find("acpitz") != std::string::npos)
+		return "acpitz (ACPI)";
+	return name;
+}
+
+int sensor_priority(const std::string &name) {
+	std::string lower = name;
+	std::transform(lower.begin(), lower.end(), lower.begin(), [](unsigned char c) {
+		return static_cast<char>(std::tolower(c));
+	});
+	if (lower.find("k10temp") != std::string::npos || lower.find("tctl") != std::string::npos)
+		return 0;
+	if (lower.find("amdgpu") != std::string::npos || lower.find("radeon") != std::string::npos || lower == "edge")
+		return 1;
+	if (lower.find("nvidia") != std::string::npos || lower.find("nouveau") != std::string::npos)
+		return 2;
+	if (lower.find("nvme") != std::string::npos || lower.find("composite") != std::string::npos)
+		return 3;
+	if (lower.find("spd5118") != std::string::npos)
+		return 4;
+	if (lower.find("mt7921") != std::string::npos)
+		return 5;
+	if (lower.find("acpitz") != std::string::npos)
+		return 6;
+	return 10;
+}
 } // namespace
 
 VictusSensorControl::VictusSensorControl(std::shared_ptr<VictusSocketClient> client)
@@ -27,21 +70,37 @@ VictusSensorControl::VictusSensorControl(std::shared_ptr<VictusSocketClient> cli
 	sensors_page = gtk_box_new(GTK_ORIENTATION_VERTICAL, 0);
 	gtk_widget_add_css_class(sensors_page, "page-container");
 
-	// --- Card: Temperatures ---
 	GtkWidget *card = gtk_box_new(GTK_ORIENTATION_VERTICAL, 16);
 	gtk_widget_add_css_class(card, "card");
+
+	GtkWidget *header = gtk_box_new(GTK_ORIENTATION_HORIZONTAL, 8);
+	gtk_widget_set_hexpand(header, TRUE);
 
 	GtkWidget *title = gtk_label_new("Temperatures");
 	gtk_widget_add_css_class(title, "card-title");
 	gtk_widget_set_halign(title, GTK_ALIGN_START);
-	gtk_box_append(GTK_BOX(card), title);
+	gtk_widget_set_hexpand(title, TRUE);
+	gtk_box_append(GTK_BOX(header), title);
 
-	sensors_grid = gtk_grid_new();
-	gtk_grid_set_row_spacing(GTK_GRID(sensors_grid), 8);
-	gtk_grid_set_column_spacing(GTK_GRID(sensors_grid), 12);
-	gtk_grid_set_column_homogeneous(GTK_GRID(sensors_grid), TRUE);
-	gtk_widget_set_hexpand(sensors_grid, TRUE);
-	gtk_box_append(GTK_BOX(card), sensors_grid);
+	copy_all_button = gtk_button_new_from_icon_name("edit-copy-symbolic");
+	gtk_widget_add_css_class(copy_all_button, "copy-btn");
+	gtk_widget_set_tooltip_text(copy_all_button, "Copy all temperatures");
+	gtk_widget_set_valign(copy_all_button, GTK_ALIGN_CENTER);
+	g_signal_connect(copy_all_button, "clicked", G_CALLBACK(on_copy_all_clicked), this);
+	gtk_box_append(GTK_BOX(header), copy_all_button);
+
+	gtk_box_append(GTK_BOX(card), header);
+
+	GtkWidget *tile = gtk_box_new(GTK_ORIENTATION_VERTICAL, 0);
+	gtk_widget_add_css_class(tile, "sensor-tile");
+	sensors_label = gtk_label_new("N/A");
+	gtk_widget_add_css_class(sensors_label, "sensor-value");
+	gtk_widget_set_halign(sensors_label, GTK_ALIGN_START);
+	gtk_label_set_xalign(GTK_LABEL(sensors_label), 0.0f);
+	gtk_label_set_selectable(GTK_LABEL(sensors_label), TRUE);
+	gtk_label_set_wrap(GTK_LABEL(sensors_label), FALSE);
+	gtk_box_append(GTK_BOX(tile), sensors_label);
+	gtk_box_append(GTK_BOX(card), tile);
 
 	gtk_box_append(GTK_BOX(sensors_page), card);
 
@@ -58,58 +117,23 @@ GtkWidget *VictusSensorControl::get_page()
 	return sensors_page;
 }
 
-GtkWidget *VictusSensorControl::create_sensor_row(const std::string &name)
+void VictusSensorControl::on_copy_all_clicked(GtkButton *button, gpointer user_data)
 {
-	size_t index = sensor_value_labels.size();
-	int row = static_cast<int>(index / kColumns);
-	int col = static_cast<int>(index % kColumns);
-
-	GtkWidget *tile = gtk_box_new(GTK_ORIENTATION_HORIZONTAL, 8);
-	gtk_widget_add_css_class(tile, "sensor-tile");
-
-	GtkWidget *dot = gtk_label_new("\u25cf");
-	gtk_widget_add_css_class(dot, "sensor-dot");
-	gtk_widget_set_valign(dot, GTK_ALIGN_CENTER);
-	gtk_box_append(GTK_BOX(tile), dot);
-
-	GtkWidget *label = gtk_label_new(name.c_str());
-	gtk_widget_add_css_class(label, "sensor-name");
-	gtk_widget_set_halign(label, GTK_ALIGN_START);
-	gtk_widget_set_hexpand(label, TRUE);
-	gtk_label_set_ellipsize(GTK_LABEL(label), PANGO_ELLIPSIZE_END);
-	gtk_box_append(GTK_BOX(tile), label);
-
-	GtkWidget *value_label = gtk_label_new("N/A");
-	gtk_widget_add_css_class(value_label, "sensor-value");
-	gtk_widget_set_halign(value_label, GTK_ALIGN_END);
-	gtk_box_append(GTK_BOX(tile), value_label);
-
-	gtk_grid_attach(GTK_GRID(sensors_grid), tile, col, row, 1, 1);
-
-	sensor_value_labels[name] = value_label;
-
-	return value_label;
-}
-
-void VictusSensorControl::set_sensor_value(GtkWidget *label, const std::string &text)
-{
-	gtk_label_set_text(GTK_LABEL(label), text.c_str());
-
-	gtk_widget_remove_css_class(label, "cool");
-	gtk_widget_remove_css_class(label, "warm");
-	gtk_widget_remove_css_class(label, "hot");
-
-	char *end = nullptr;
-	double temperature = std::strtod(text.c_str(), &end);
-	if (end == text.c_str())
+	auto *self = static_cast<VictusSensorControl *>(user_data);
+	if (!self || !self->sensors_label)
 		return;
-
-	if (temperature >= kHotCelsius)
-		gtk_widget_add_css_class(label, "hot");
-	else if (temperature >= kWarmCelsius)
-		gtk_widget_add_css_class(label, "warm");
-	else
-		gtk_widget_add_css_class(label, "cool");
+	const char *text = gtk_label_get_text(GTK_LABEL(self->sensors_label));
+	if (!text || *text == '\0' || std::string(text) == "N/A")
+		return;
+	GdkClipboard *clipboard = gdk_display_get_clipboard(gdk_display_get_default());
+	gdk_clipboard_set_text(clipboard, text);
+	gtk_widget_set_tooltip_text(GTK_WIDGET(button), "Copied");
+	g_timeout_add(900, [](gpointer data) -> gboolean {
+		GtkWidget *btn = GTK_WIDGET(data);
+		if (GTK_IS_WIDGET(btn))
+			gtk_widget_set_tooltip_text(btn, "Copy all temperatures");
+		return G_SOURCE_REMOVE;
+	}, button);
 }
 
 void VictusSensorControl::update_temperatures()
@@ -118,35 +142,62 @@ void VictusSensorControl::update_temperatures()
 	std::string result = response.get();
 
 	if (result.find("ERROR") != std::string::npos) {
-		if (sensor_value_labels.empty()) {
-			create_sensor_row("Temperatures");
-		}
-		for (auto &entry : sensor_value_labels) {
-			set_sensor_value(entry.second, "N/A");
-		}
+		gtk_label_set_text(GTK_LABEL(sensors_label), "N/A");
 		return;
 	}
 
+	struct Item { std::string name; std::string value; };
+	std::vector<Item> items;
 	std::istringstream stream(result);
 	std::string line;
 	while (std::getline(stream, line)) {
 		if (line.empty())
 			continue;
-
 		size_t separator = line.find('=');
 		if (separator == std::string::npos)
 			continue;
-
-		std::string name = line.substr(0, separator);
-		std::string value = line.substr(separator + 1);
-
-		auto it = sensor_value_labels.find(name);
-		if (it == sensor_value_labels.end()) {
-			it = sensor_value_labels
-			         .emplace(name, create_sensor_row(name))
-			         .first;
-		}
-
-		set_sensor_value(it->second, strip_unit(value));
+		items.push_back({line.substr(0, separator), strip_unit(line.substr(separator + 1))});
 	}
+
+	bool has_nvme_composite = false;
+	for (const auto &item : items) {
+		std::string lower = item.name;
+		std::transform(lower.begin(), lower.end(), lower.begin(), [](unsigned char c) {
+			return static_cast<char>(std::tolower(c));
+		});
+		if (lower == "composite" || lower.find("nvme") != std::string::npos)
+			has_nvme_composite = true;
+	}
+
+	std::vector<Item> filtered;
+	filtered.reserve(items.size());
+	for (const auto &item : items) {
+		std::string lower = item.name;
+		std::transform(lower.begin(), lower.end(), lower.begin(), [](unsigned char c) {
+			return static_cast<char>(std::tolower(c));
+		});
+		if (has_nvme_composite && lower.rfind("sensor ", 0) == 0)
+			continue;
+		filtered.push_back(item);
+	}
+
+	std::sort(filtered.begin(), filtered.end(), [](const Item &a, const Item &b) {
+		int pa = sensor_priority(a.name);
+		int pb = sensor_priority(b.name);
+		if (pa != pb)
+			return pa < pb;
+		return friendly_sensor_name(a.name) < friendly_sensor_name(b.name);
+	});
+
+	std::ostringstream out;
+	bool first = true;
+	for (const auto &item : filtered) {
+		if (!first)
+			out << "\n";
+		out << friendly_sensor_name(item.name) << "  " << item.value << " °C";
+		first = false;
+	}
+
+	std::string text = out.str();
+	gtk_label_set_text(GTK_LABEL(sensors_label), text.empty() ? "N/A" : text.c_str());
 }

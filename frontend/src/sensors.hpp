@@ -4,7 +4,6 @@
 #include <gtk/gtk.h>
 #include <memory>
 #include <string>
-#include <unordered_map>
 
 #include "socket.hpp"
 
@@ -18,14 +17,13 @@ public:
 	GtkWidget *get_page();
 
 private:
-	GtkWidget *sensors_grid;
-	std::unordered_map<std::string, GtkWidget *> sensor_value_labels;
+	GtkWidget *sensors_label;
+	GtkWidget *copy_all_button = nullptr;
 
 	std::shared_ptr<VictusSocketClient> socket_client;
 
 	void update_temperatures();
-	GtkWidget *create_sensor_row(const std::string &name);
-	void set_sensor_value(GtkWidget *label, const std::string &text);
+	static void on_copy_all_clicked(GtkButton *button, gpointer user_data);
 };
 
 #endif // SENSORS_HPP

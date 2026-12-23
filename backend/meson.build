@@ -13,6 +13,13 @@ backend_validation_test = executable(
 test('backend-validation', backend_validation_test)
 
 install_data(
+	'src/set-fan-mode.sh',
+	'src/set-rgb-zone.sh',
+	install_dir: get_option('bindir'),
+	install_mode: 'rwxr-xr-x'
+)
+
+install_data(
 	'victus-backend.service',
 	install_dir: '/etc/systemd/system'
 )

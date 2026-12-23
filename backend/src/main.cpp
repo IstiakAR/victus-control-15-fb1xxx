@@ -162,15 +162,6 @@ void handle_command(const std::string &command_str, int client_socket) {
     } else {
       response = "ERROR: Invalid GET_FAN_MAX_SPEED command format";
     }
-  } else if (command == "SET_FAN_SPEED") {
-    std::string fan_num;
-    std::string speed;
-    ss >> fan_num >> speed;
-    if (!fan_num.empty() && !speed.empty() && !has_extra_tokens(ss)) {
-      response = set_fan_speed(fan_num, speed, true, true);
-    } else {
-      response = "ERROR: Invalid SET_FAN_SPEED command format";
-    }
   } else if (command == "SET_FAN_MODE") {
     std::string remainder;
     std::getline(ss, remainder);

@@ -139,7 +139,8 @@ public:
 			".sensor-value { font-size: 18px; font-weight: 700; font-family: monospace; }\n"
 			".sensor-value.cool { color: #1a7f37; }\n"
 			".sensor-value.warm { color: #9a6700; }\n"
-			".sensor-value.hot { color: #cf222e; }\n";
+			".sensor-value.hot { color: #cf222e; }\n"
+			".copy-btn { min-height: 24px; min-width: 24px; padding: 4px; border-radius: 6px; font-size: 12px; margin-left: 6px; }\n";
 
 		const char *dark_css =
 			"* { font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', Helvetica, Arial, sans-serif; }\n"
@@ -171,7 +172,8 @@ public:
 			".sensor-value { font-size: 18px; font-weight: 700; font-family: monospace; }\n"
 			".sensor-value.cool { color: #3fb950; }\n"
 			".sensor-value.warm { color: #d29922; }\n"
-			".sensor-value.hot { color: #f85149; }\n";
+			".sensor-value.hot { color: #f85149; }\n"
+			".copy-btn { min-height: 24px; min-width: 24px; padding: 4px; border-radius: 6px; font-size: 12px; margin-left: 6px; }\n";
 
 		const char *css = dark ? dark_css : light_css;
 		gtk_css_provider_load_from_string(css_provider, css);
